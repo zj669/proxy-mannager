@@ -1,10 +1,15 @@
 export type ProxyNode = {
   id: string;
   name: string;
+  kind: "proxy" | "chain";
+  chain_id: string | null;
+  hop_count: number | null;
+  node_type: string;
   protocol: string;
-  server: string;
-  port: number;
-  uuid: string;
+  config: Record<string, unknown>;
+  server: string | null;
+  port: number | null;
+  uuid: string | null;
   encryption: string | null;
   security: string | null;
   flow: string | null;
@@ -13,6 +18,7 @@ export type ProxyNode = {
   public_key: string | null;
   short_id: string | null;
   client_fingerprint: string | null;
+  extra_params: Record<string, unknown>;
   enabled: boolean;
   source_uri?: string | null;
   created_at: string;

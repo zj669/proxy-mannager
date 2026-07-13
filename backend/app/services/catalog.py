@@ -12,32 +12,87 @@ from ..core.config import Settings
 from ..core.errors import DomainError
 from ..models import Orchestration, OrchestrationNode, ProxyNode
 from .mihomo import compile_orchestration
-from .vless import ParsedVless, hash_subscription_token, parse_vless_uri
+from .vless import ParsedNode, hash_subscription_token
 
 
 def node_to_payload(node: ProxyNode, include_source: bool = False) -> dict:
+    config = node.config or {}
+    public_extra_params = config.get("extra_params", {})
     payload = {
         "id": node.id,
         "name": node.name,
-        "protocol": node.protocol,
-        "server": node.server,
-        "port": node.port,
-        "uuid": node.uuid,
-        "encryption": node.encryption,
-        "security": node.security,
-        "flow": node.flow,
-        "network": node.network,
-        "sni": node.sni,
-        "public_key": node.public_key,
-        "short_id": node.short_id,
-        "client_fingerprint": node.client_fingerprint,
-        "extra_params": node.extra_params or {},
-        "source_uri": node.source_uri if include_source else None,
+        "kind": "proxy",
+        "chain_id": None,
+        "hop_count": None,
+        "node_type": node.node_type,
+        "protocol": node.node_type,
+        "config": config,
+        "server": config.get("server"),
+        "port": config.get("port"),
+        "uuid": config.get("uuid") if node.node_type == "vless" else None,
+        "encryption": config.get("encryption"),
+        "security": config.get("security"),
+        "flow": config.get("flow"),
+        "network": config.get("network"),
+        "sni": config.get("sni"),
+        "public_key": config.get("public_key"),
+        "short_id": config.get("short_id"),
+        "client_fingerprint": config.get("client_fingerprint"),
+        "extra_params": public_extra_params,
+        "source_uri": node.source_uri if include_source and node.node_type == "vless" else None,
         "enabled": node.enabled,
         "created_at": node.created_at,
         "updated_at": node.updated_at,
     }
     return payload
+
+
+def orchestration_to_node_payload(orchestration: Orchestration) -> dict:
+    links = sorted(orchestration.node_links, key=lambda link: link.position)
+    return {
+        "id": orchestration.id,
+        "name": orchestration.name,
+        "kind": "chain",
+        "chain_id": orchestration.id,
+        "hop_count": len(links),
+        "node_type": "chain",
+        "protocol": "mihomo-chain",
+        "config": {"orchestration_id": orchestration.id, "hop_count": len(links)},
+        "server": None,
+        "port": None,
+        "uuid": None,
+        "encryption": None,
+        "security": None,
+        "flow": None,
+        "network": None,
+        "sni": None,
+        "public_key": None,
+        "short_id": None,
+        "client_fingerprint": None,
+        "extra_params": {},
+        "source_uri": None,
+        "enabled": bool(links) and all(link.node.enabled for link in links),
+        "created_at": orchestration.created_at,
+        "updated_at": orchestration.updated_at,
+    }
+
+
+def list_catalog_nodes(db: Session) -> list[dict]:
+    proxy_nodes = db.scalars(select(ProxyNode)).all()
+    orchestrations = db.scalars(select(Orchestration)).all()
+    entries = [node_to_payload(node) for node in proxy_nodes]
+    entries.extend(orchestration_to_node_payload(orchestration) for orchestration in orchestrations)
+    return sorted(entries, key=lambda entry: entry["created_at"], reverse=True)
+
+
+def get_catalog_node(db: Session, node_id: str, include_source: bool = False) -> dict:
+    node = db.get(ProxyNode, node_id)
+    if node:
+        return node_to_payload(node, include_source=include_source)
+    orchestration = db.get(Orchestration, node_id)
+    if orchestration:
+        return orchestration_to_node_payload(orchestration)
+    raise DomainError("node_not_found", "节点不存在", status_code=404, field="id")
 
 
 def orchestration_url(settings: Settings, token: str) -> str:
@@ -49,25 +104,14 @@ def create_subscription_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def create_node(db: Session, parsed: ParsedVless) -> tuple[ProxyNode, bool]:
+def create_node(db: Session, parsed: ParsedNode) -> tuple[ProxyNode, bool]:
     existing = db.scalar(select(ProxyNode).where(ProxyNode.source_hash == parsed.source_hash))
     if existing:
         return existing, False
     node = ProxyNode(
         name=parsed.name,
-        protocol="vless",
-        server=parsed.server,
-        port=parsed.port,
-        uuid=parsed.uuid,
-        encryption=parsed.encryption,
-        security=parsed.security,
-        flow=parsed.flow,
-        network=parsed.network,
-        sni=parsed.sni,
-        public_key=parsed.public_key,
-        short_id=parsed.short_id,
-        client_fingerprint=parsed.client_fingerprint,
-        extra_params=parsed.extra_params,
+        node_type=parsed.node_type,
+        config=parsed.config,
         source_uri=parsed.source_uri,
         source_hash=parsed.source_hash,
     )
@@ -89,12 +133,27 @@ def resolve_nodes(db: Session, node_ids: Sequence[str], allow_disabled: bool = T
         raise DomainError("empty_orchestration", "编排至少需要一个节点", status_code=422, field="node_ids")
     if len(set(node_ids)) != len(node_ids):
         raise DomainError("duplicate_node", "同一个节点不能在一条链路中重复出现", status_code=422, field="node_ids")
-    rows = db.scalars(select(ProxyNode).where(ProxyNode.id.in_(node_ids))).all()
-    by_id = {node.id: node for node in rows}
-    missing = next((node_id for node_id in node_ids if node_id not in by_id), None)
-    if missing:
-        raise DomainError("unknown_node", f"节点不存在: {missing}", status_code=404, field="node_ids")
-    nodes = [by_id[node_id] for node_id in node_ids]
+    proxy_rows = db.scalars(select(ProxyNode).where(ProxyNode.id.in_(node_ids))).all()
+    orchestration_rows = db.scalars(select(Orchestration).where(Orchestration.id.in_(node_ids))).all()
+    proxy_by_id = {node.id: node for node in proxy_rows}
+    orchestration_by_id = {orchestration.id: orchestration for orchestration in orchestration_rows}
+    expanded_nodes: list[ProxyNode] = []
+    for node_id in node_ids:
+        proxy_node = proxy_by_id.get(node_id)
+        orchestration = orchestration_by_id.get(node_id)
+        if proxy_node and orchestration:
+            raise DomainError("ambiguous_node", f"节点标识重复: {node_id}", status_code=409, field="node_ids")
+        if proxy_node:
+            expanded_nodes.append(proxy_node)
+            continue
+        if orchestration:
+            links = sorted(orchestration.node_links, key=lambda link: link.position)
+            expanded_nodes.extend(link.node for link in links)
+            continue
+        raise DomainError("unknown_node", f"节点不存在: {node_id}", status_code=404, field="node_ids")
+    if len({node.id for node in expanded_nodes}) != len(expanded_nodes):
+        raise DomainError("duplicate_node", "展开后的链路包含重复节点", status_code=422, field="node_ids")
+    nodes = expanded_nodes
     if not allow_disabled and any(not node.enabled for node in nodes):
         raise DomainError("disabled_node", "编排包含已禁用节点", status_code=422, field="node_ids")
     return nodes

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,10 +18,15 @@ class NodeRead(BaseModel):
 
     id: str
     name: str
+    kind: Literal["proxy", "chain"]
+    chain_id: str | None = None
+    hop_count: int | None = None
+    node_type: str
     protocol: str
-    server: str
-    port: int
-    uuid: str
+    config: dict[str, Any]
+    server: str | None
+    port: int | None
+    uuid: str | None
     encryption: str | None
     security: str | None
     flow: str | None

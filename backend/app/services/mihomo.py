@@ -7,6 +7,7 @@ import yaml
 
 from ..core.errors import DomainError
 from ..models import Orchestration, ProxyNode
+from .node_handlers import get_handler
 
 
 def _safe_alias(value: str) -> str:
@@ -49,31 +50,4 @@ def compile_orchestration(orchestration: Orchestration) -> tuple[str, list[str]]
 
 
 def node_to_mihomo_proxy(node: ProxyNode, alias: str, dialer_proxy: str | None) -> dict[str, Any]:
-    proxy: dict[str, Any] = {
-        "name": alias,
-        "type": "vless",
-        "server": node.server,
-        "port": node.port,
-        "uuid": node.uuid,
-        "udp": True,
-        "network": node.network or "tcp",
-        "encryption": "" if node.encryption in (None, "", "none") else node.encryption,
-    }
-    if node.flow:
-        proxy["flow"] = node.flow
-        proxy["packet-encoding"] = "xudp"
-    if node.security in {"tls", "reality"}:
-        proxy["tls"] = True
-    if node.sni:
-        proxy["servername"] = node.sni
-    if node.client_fingerprint:
-        proxy["client-fingerprint"] = node.client_fingerprint
-    if node.security == "reality":
-        proxy["skip-cert-verify"] = True
-        reality_opts: dict[str, str] = {"public-key": node.public_key or ""}
-        if node.short_id:
-            reality_opts["short-id"] = node.short_id
-        proxy["reality-opts"] = reality_opts
-    if dialer_proxy:
-        proxy["dialer-proxy"] = dialer_proxy
-    return proxy
+    return get_handler(node.node_type).to_mihomo(node.config, alias, dialer_proxy)

@@ -1,7 +1,7 @@
 import pytest
 
 from app.core.errors import DomainError
-from app.services.vless import parse_vless_uri
+from app.services.vless import parse_hysteria2_uri, parse_node_uri, parse_vless_uri
 
 
 SAMPLE_URI = (
@@ -9,6 +9,11 @@ SAMPLE_URI = (
     "?encryption=none&security=reality&flow=xtls-rprx-vision&type=tcp"
     "&sni=www.amazon.com&pbk=5sIUcwcRuKtpaX9zRwqPftkwRXjijkvBTE9E4QNy9SU"
     "&fp=chrome#233boy-reality-82.41.50.93"
+)
+
+SAMPLE_HYSTERIA2_URI = (
+    "hysteria2://3589f577-b459-49ab-a253-c20530bcb0d2@82.41.50.93:45877"
+    "?alpn=h3&insecure=1&allowInsecure=1&pinSHA256=#233boy-hysteria2-82.41.50.93"
 )
 
 
@@ -23,6 +28,19 @@ def test_parse_sample_vless_reality_uri():
     assert parsed.network == "tcp"
     assert parsed.public_key == "5sIUcwcRuKtpaX9zRwqPftkwRXjijkvBTE9E4QNy9SU"
     assert parsed.client_fingerprint == "chrome"
+
+
+def test_parse_sample_hysteria2_uri():
+    parsed = parse_hysteria2_uri(SAMPLE_HYSTERIA2_URI)
+
+    assert parsed.protocol == "hysteria2"
+    assert parsed.name == "233boy-hysteria2-82.41.50.93"
+    assert parsed.server == "82.41.50.93"
+    assert parsed.port == 45877
+    assert parsed.uuid == "3589f577-b459-49ab-a253-c20530bcb0d2"
+    assert parsed.config["alpn"] == ["h3"]
+    assert parsed.config["skip_cert_verify"] is True
+    assert parse_node_uri(SAMPLE_HYSTERIA2_URI).protocol == "hysteria2"
 
 
 @pytest.mark.parametrize(

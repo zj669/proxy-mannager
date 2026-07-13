@@ -4,7 +4,9 @@
 
 当前 MVP 支持：
 
-- 导入并存储 `vless://` 节点链接；
+- 导入并存储 `vless://`、`hysteria2://` 节点链接；
+- 使用 `node_type + config(JSON)` 存储协议无关的节点目录；
+- 通过节点处理器策略解析 URI 并生成对应的 Mihomo 节点配置；
 - 节点去重、启用/禁用和删除保护；
 - 按“入口 → 中继 → 出口”顺序编排节点；
 - 使用 Mihomo `dialer-proxy` 生成真实多跳 YAML；

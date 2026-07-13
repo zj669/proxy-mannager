@@ -8,13 +8,14 @@ from fastapi.responses import JSONResponse
 
 from .api import nodes, orchestrations, subscriptions
 from .core.config import get_settings
-from .core.db import Base, engine
+from .core.db import Base, engine, migrate_proxy_nodes
 from .core.errors import DomainError, domain_error_handler
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    migrate_proxy_nodes()
     yield
 
 
